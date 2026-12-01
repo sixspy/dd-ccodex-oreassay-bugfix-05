@@ -60,7 +60,15 @@ docker compose up -d --build
 
 ## 后端模块
 
-`auth`, `db`, `models`, `locks`, `policies`, `mine_svc`, `lots_svc`, `samples_svc`, `assays_svc`, `grades_svc`, `moisture_svc`, `settle_svc`, `rejects_svc`, `ship_svc`, `labs_svc`, `dashboard_svc`, `history_svc`, `audit_svc`, `stubs_svc`
+`auth`, `db`, `models`, `locks`, `policies`, `cert_void_svc`, `mine_svc`, `lots_svc`, `samples_svc`, `assays_svc`, `grades_svc`, `moisture_svc`, `settle_svc`, `rejects_svc`, `ship_svc`, `labs_svc`, `dashboard_svc`, `history_svc`, `audit_svc`, `stubs_svc`
+
+## 退样证废口径（bugfix-05 · 案签漏证废埋雷案）
+
+退样必同事务作废该矿样正式证；作废失败整笔拒写回滚，复检正式态零增。详见 `docs/bugfix-05-reject-void.md`。
+
+- 并发位「证废修链锁」：按矿样维度，败阵只记痕（`lock_events.defeat`），正式册零写。
+- 对账接口：`GET /api/grades/reconcile`、`GET /api/audit/void-chain`、`GET /api/history/void-chain`。
+- 页面口径：退样复检 / 品位证 / 封样 / 沿革 / 总览五页禁对漏废证闪绿。
 
 ## 前端视图
 

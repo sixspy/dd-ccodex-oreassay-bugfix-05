@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from auth import current_user
+from cert_void_svc import void_chain_events
 from db import connect, rows_to_list
 
 router = APIRouter(prefix="/api/history", tags=["history"])
@@ -21,6 +22,13 @@ def timeline(user=Depends(current_user), limit: int = Query(100, le=500)):
             conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         )
         return {"changes": changes, "audits": audits}
+
+
+@router.get("/void-chain")
+def void_chain(user=Depends(current_user), limit: int = Query(200, le=500)):
+    """沿革页证废修链：退样 open 与 grade.void 同窗成对，漏证废单列 gaps。"""
+    with connect() as conn:
+        return void_chain_events(conn, limit=limit)
 
 
 @router.get("/entity/{entity_type}/{entity_id}")

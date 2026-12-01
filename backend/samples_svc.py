@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
+from cert_void_svc import CHAIN_PREFIX
 from db import audit, connect, row_to_dict, rows_to_list, record_change
 from policies import require_lot_open
 
@@ -76,13 +77,25 @@ def register_sample(body: SampleBody, user=Depends(require_roles("assayer", "adm
 
 @router.post("/{sample_id}/seal")
 def seal_sample(sample_id: int, user=Depends(require_roles("assayer", "admin"))):
-    """draft→sealed 设置 sealed_at；矿批须为开放态。"""
+    """draft→sealed 设置 sealed_at；矿批须为开放态；退样样名下证须已清方可封样。
+
+    漏证废埋雷案：已退样矿样禁被重新封样蒙混过关——若仍有 active 正式证，
+    封样须拒写（否则同一矿样双线并行、证废链断）。
+    """
     with connect() as conn:
         row = conn.execute("SELECT * FROM sample_seals WHERE id=?", (sample_id,)).fetchone()
         if not row:
             raise HTTPException(404, "矿样不存在")
+        if row["status"] == "rejected":
+            raise HTTPException(409, "已退样矿样不可再封样；其正式证须作废后另行复检立样")
         if row["status"] != "draft":
             raise HTTPException(409, "仅草稿样可封样")
+        left = conn.execute(
+            "SELECT COUNT(*) c FROM grade_certs WHERE sample_id=? AND cert_kind='official' "
+            "AND status='active'", (sample_id,)
+        ).fetchone()["c"]
+        if left:
+            raise HTTPException(409, f"该矿样仍有 {left} 张有效正式证（{CHAIN_PREFIX}未闭合），不可封样")
         require_lot_open(conn, row["lot_id"])
         now = time.time()
         conn.execute(

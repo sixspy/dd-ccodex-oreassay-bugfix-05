@@ -6,7 +6,8 @@ window.OARejects = {
       const q = this.filter.trim().toLowerCase();
       if (!q) return this.rows;
       return this.rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
-    }
+    },
+    leak() { return this.rows.filter((r) => r.active_official_left > 0); }
   },
   watch: { refreshKey() { this.load(); } },
   async mounted() { await this.load(); },
@@ -17,12 +18,17 @@ window.OARejects = {
       catch (e) { this.err = e.message; }
       finally { this.loading = false; }
     },
+    // 退样页禁闪绿：绿色只给已作废并落账的退样；open 一律 warn；漏废证残留一律 bad
     rowClass(row) {
-      const s = row.status;
-      if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
-      if (s === "draft" || s === "open" || s === "running") return "row-warn";
-      if (s === "rejected" || s === "voided") return "row-bad";
+      if (row.active_official_left > 0) return "row-bad";
+      if (row.status === "open") return "row-warn";
+      if (row.status === "voided" || row.status === "closed") return "row-ok";
+      if (row.status === "rejected") return "row-bad";
       return "";
+    },
+    certCell(row) {
+      if (row.active_official_left > 0) return "证未废 · 账实漂移";
+      return row.voided_cert_id ? `已废 #${row.voided_cert_id}` : "无正式证";
     }
   },
   template: `
@@ -32,13 +38,17 @@ window.OARejects = {
       <input class="filter-input" v-model="filter" placeholder="筛选关键字…" />
     </div>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="msg err" v-if="leak.length">
+      漏证废埋雷：{{ leak.length }} 笔退样仍残留有效正式证，账实漂移，禁止按有效交割。
+    </div>
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>sample_code</th><th>reason</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>sample_code</th><th>reason</th><th>证废状态</th><th>status</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.sample_code }}</td><td>{{ row.reason }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.sample_code }}</td><td>{{ row.reason }}</td>
+            <td>{{ certCell(row) }}</td><td>{{ row.status }}</td>
           </tr>
         </tbody>
       </table>
@@ -47,8 +57,8 @@ window.OARejects = {
     </div>
     <section class="panel help">
       <h3>业务提示</h3>
-      <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <p>退样必同事务作废该矿样正式证；作废失败则整笔拒写回滚，复检正式态零增。</p>
+      <p>退样落影子复检草案，正式证零改；待作废补齐后原子升正。禁止双证并存。</p>
     </section>
   </div>`
 };

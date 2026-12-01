@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from auth import current_user
+from cert_void_svc import reconcile
 from db import PRODUCT_META, connect
 from models import H3_CANDIDATES, SKELETON
 
@@ -22,13 +23,12 @@ def dashboard(user=Depends(current_user)):
         }
         samples_sealed = c("SELECT COUNT(*) FROM sample_seals WHERE status='sealed'")
         samples_draft = c("SELECT COUNT(*) FROM sample_seals WHERE status='draft'")
-        official_certs = c(
-            "SELECT COUNT(*) FROM grade_certs WHERE cert_kind='official' AND status='active'"
-        )
         moisture_locked = c("SELECT COUNT(*) FROM moisture_cuts WHERE status='locked'")
         settle_posted = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='posted'")
         ship_released = c("SELECT COUNT(*) FROM ship_releases WHERE status='released'")
         pending_assay = c("SELECT COUNT(*) FROM assay_runs WHERE status='running'")
+        # 账实对账联查（修链戊同窗回滚对账）：漏废证 / 退样缺证废 / 双证并存 / 交割挂作废证
+        recon = reconcile(conn)
         return {
             "product": PRODUCT_META["name"],
             "domain": PRODUCT_META["domain"],
@@ -40,11 +40,16 @@ def dashboard(user=Depends(current_user)):
             "lots_by_status": lots_by,
             "samples_sealed": samples_sealed,
             "samples_draft": samples_draft,
-            "official_grade_certs": official_certs,
             "moisture_locked": moisture_locked,
             "settle_posted": settle_posted,
             "ship_released": ship_released,
             "assay_running": pending_assay,
             "open_rejects": c("SELECT COUNT(*) FROM reject_reasays WHERE status='open'"),
             "lab_benches": c("SELECT COUNT(*) FROM lab_benches"),
+            # 漏证废埋雷案：退样后仍 active 的正式证不得计入交割有效口径
+            "official_grade_certs": c(
+                "SELECT COUNT(*) FROM grade_certs g JOIN sample_seals s ON s.id=g.sample_id "
+                "WHERE g.cert_kind='official' AND g.status='active' AND s.status='sealed'"
+            ),
+            "void_reconcile": recon,
         }

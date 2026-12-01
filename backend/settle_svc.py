@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
-from policies import require_moisture_locked, require_official_grade
+from policies import cert_usable_for_settle, require_moisture_locked, require_official_grade
 
 router = APIRouter(prefix="/api/settle", tags=["settle"])
 
@@ -45,8 +45,10 @@ def post_settle_tonnes(body: SettleBody, user=Depends(require_roles("assayer", "
         if not mc or mc["status"] != "locked":
             require_moisture_locked(conn, body.lot_id)
         cert = conn.execute("SELECT * FROM grade_certs WHERE id=?", (body.grade_cert_id,)).fetchone()
+        # 漏证废埋雷案：所引证须为「本矿批封样矿样名下有效正式证」，退样/漏废证一律拒写
         if not cert or cert["cert_kind"] != "official" or cert["status"] != "active":
             require_official_grade(conn, body.lot_id)
+        cert_usable_for_settle(conn, body.grade_cert_id, body.lot_id)
         if conn.execute("SELECT id FROM settle_tonnes WHERE code=?", (body.code,)).fetchone():
             raise HTTPException(409, "交割单号重复")
         dry = lot["gross_tonnes"] * (1 - mc["cut_pct"] / 100.0)
